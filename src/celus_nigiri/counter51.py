@@ -8,8 +8,10 @@ import typing
 from abc import ABCMeta, abstractmethod
 from copy import deepcopy
 from datetime import date, datetime
+from http import HTTPStatus
 
 import ijson.backends.yajl2_c as ijson
+from ijson import JSONError
 
 from celus_nigiri.record import Author, CounterRecord
 
@@ -166,6 +168,37 @@ class Counter51ReportBase(metaclass=ABCMeta):
                 self.errors.append(counter_error)
 
     def fd_to_dicts(
+        self, fd: typing.IO[bytes]
+    ) -> typing.Tuple[dict, typing.Generator[dict, None, None]]:
+        if self.http_status_code != HTTPStatus.NOT_FOUND:
+            return self._fd_to_dicts(fd)
+
+        # COUNTER 5.1 dropped Exception 3000 (Report Not Supported). The report type is part
+        # of the URL path, so the server signals an unsupported report by responding with
+        # HTTP 404 (see Appendix D of the CoP 5.1). The body usually contains no SUSHI data.
+        try:
+            header, items = self._fd_to_dicts(fd)
+        except (SushiException, ValueError, JSONError):
+            # the body is not a valid SUSHI report
+            header, items = {}, (e for e in ())
+        fd.seek(0)
+
+        if any(isinstance(e, (CounterError, AntibotBlockError)) for e in self.errors):
+            # the body contained a proper SUSHI exception or an anti-bot block
+            return header, items
+
+        # Drop generic transport errors and replace them with "Report Not Supported"
+        self.errors = [e for e in self.errors if not isinstance(e, TransportError)]
+        self.errors.append(
+            CounterError(
+                code=ErrorCode.REPORT_NOT_SUPPORTED.value,
+                message=f"Report not supported (HTTP {self.http_status_code} returned)",
+                data=self.url,
+            )
+        )
+        return header, items
+
+    def _fd_to_dicts(
         self, fd: typing.IO[bytes]
     ) -> typing.Tuple[dict, typing.Generator[dict, None, None]]:
         def empty_generator() -> typing.Generator[dict, None, None]:
