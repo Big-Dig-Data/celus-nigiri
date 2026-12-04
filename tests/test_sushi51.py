@@ -95,6 +95,63 @@ class TestSushi51:
         assert report.errors[0].code == 3000
         assert report.http_status_code == 400
 
+    @pytest.mark.parametrize(
+        "content,content_type",
+        (
+            ("", "text/plain"),
+            ("Not Found", "text/plain"),
+            ("<html><body><h1>404 Not Found</h1></body></html>", "text/html"),
+            ('{"detail": "Not found."}', "application/json"),
+        ),
+    )
+    def test_request_404_report_not_supported(self, content, content_type, responses):
+        """C5.1 signals unsupported report by HTTP 404 (Exception 3000 was removed)"""
+        url = "http://foo.bar.baz/"
+        url_re = re.compile(url.replace(".", r"\.") + ".*")
+
+        responses.get(url_re, body=content, status=404, content_type=content_type)
+
+        client = Sushi51Client(url, "t")
+        buffer = BytesIO()
+        report = client.get_report_data("dr", "2020-01", "2020-01", output_content=buffer)
+        assert len(report.errors) == 1
+        error = report.errors[0]
+        assert isinstance(error, CounterError)
+        assert error.code == 3000
+        assert error.severity == "Error"
+        assert report.http_status_code == 404
+        assert buffer.getvalue() == content.encode()
+
+        # repeated parsing does not fail
+        report.fd_to_dicts(buffer)
+
+    def test_request_404_with_sushi_exception(self, responses):
+        """Proper SUSHI exception sent with HTTP 404 is kept as is"""
+        url = "http://foo.bar.baz/"
+        url_re = re.compile(url.replace(".", r"\.") + ".*")
+        content = '{"Code": 2010, "Severity": "Error", "Message": "Requestor Not Authorized"}'
+
+        responses.get(url_re, body=content, status=404)
+
+        client = Sushi51Client(url, "foo")
+        report = client.get_report_data("tr", "2020-01", "2020-01", output_content=BytesIO())
+        assert len(report.errors) == 1
+        assert isinstance(report.errors[0], CounterError)
+        assert report.errors[0].code == 2010
+
+    @pytest.mark.parametrize("filename", ["blocked.html", "challenge.html"])
+    def test_request_404_antibot(self, filename, responses):
+        url = "http://foo.bar.baz/"
+        url_re = re.compile(url.replace(".", r"\.") + ".*")
+        content = (Path(__file__).parent / "data/cloudflare" / filename).read_bytes()
+
+        responses.get(url_re, body=content, status=404, content_type="text/html")
+
+        client = Sushi51Client(url, "foo")
+        report = client.get_report_data("tr", "2020-01", "2020-01", output_content=BytesIO())
+        assert len(report.errors) == 1
+        assert isinstance(report.errors[0], AntibotBlockError)
+
     def test_request_exception_in_lowercase(self, responses):
         url = "http://foo.bar.baz/"
         url_re = re.compile(url.replace(".", r"\.") + ".*")
