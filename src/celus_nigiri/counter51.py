@@ -29,6 +29,11 @@ from .utils import (
 logger = logging.getLogger(__name__)
 
 
+def empty_generator() -> typing.Generator[dict, None, None]:
+    empty: typing.List[dict] = []
+    return (e for e in empty)
+
+
 class Counter51ReportBase(metaclass=ABCMeta):
     extra_params: typing.Dict[str, str] = {}
 
@@ -167,20 +172,19 @@ class Counter51ReportBase(metaclass=ABCMeta):
             else:
                 self.errors.append(counter_error)
 
-    def fd_to_dicts(
+    def handle_404(
         self, fd: typing.IO[bytes]
     ) -> typing.Tuple[dict, typing.Generator[dict, None, None]]:
-        if self.http_status_code != HTTPStatus.NOT_FOUND:
-            return self._fd_to_dicts(fd)
-
-        # COUNTER 5.1 dropped Exception 3000 (Report Not Supported). The report type is part
-        # of the URL path, so the server signals an unsupported report by responding with
-        # HTTP 404 (see Appendix D of the CoP 5.1). The body usually contains no SUSHI data.
+        """
+        COUNTER 5.1 dropped Exception 3000 (Report Not Supported). The report type is part
+        of the URL path, so the server signals an unsupported report by responding with
+        HTTP 404 (see Appendix D of the CoP 5.1). The body usually contains no SUSHI data.
+        """
         try:
-            header, items = self._fd_to_dicts(fd)
+            header, items = self.fd_to_dicts(fd, handle_not_found=False)
         except (SushiException, ValueError, JSONError):
             # the body is not a valid SUSHI report
-            header, items = {}, (e for e in ())
+            header, items = {}, empty_generator()
         fd.seek(0)
 
         if any(isinstance(e, (CounterError, AntibotBlockError)) for e in self.errors):
@@ -198,12 +202,11 @@ class Counter51ReportBase(metaclass=ABCMeta):
         )
         return header, items
 
-    def _fd_to_dicts(
-        self, fd: typing.IO[bytes]
+    def fd_to_dicts(
+        self, fd: typing.IO[bytes], handle_not_found: bool = True
     ) -> typing.Tuple[dict, typing.Generator[dict, None, None]]:
-        def empty_generator() -> typing.Generator[dict, None, None]:
-            empty: typing.List[dict] = []
-            return (e for e in empty)
+        if handle_not_found and self.http_status_code == HTTPStatus.NOT_FOUND:
+            return self.handle_404(fd)
 
         def dict_contains_valid_dates(raw_gen: typing.Generator[dict, None, None]) -> bool:
             present = False
