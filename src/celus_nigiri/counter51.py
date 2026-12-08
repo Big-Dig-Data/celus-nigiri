@@ -18,8 +18,10 @@ from .error_codes import ErrorCode
 from .exceptions import SushiException
 from .utils import (
     ANTIBOT_DETECTION_SIZE,
+    EXCEPTION_CONTENT_SIZE,
     detect_antibot,
     detect_antibot_headers,
+    first_non_whitespace_byte,
     get_date_range,
     parse_date_fuzzy,
 )
@@ -81,6 +83,7 @@ class Counter51ReportBase(metaclass=ABCMeta):
             if self.strict:
                 raise SushiException(
                     "Date in data is not within downloaded range",
+                    http_status_code=self.http_status_code,
                     content=record_date,
                 )
             else:
@@ -123,7 +126,11 @@ class Counter51ReportBase(metaclass=ABCMeta):
         lower_keys = [e.lower() for e in header]
         for field in ["release", "report_id", "report_name"]:  # mandatory header fields
             if field not in lower_keys:
-                raise SushiException("Incorrect format", content=fd.read())
+                raise SushiException(
+                    "Incorrect format",
+                    http_status_code=self.http_status_code,
+                    content=fd.read(EXCEPTION_CONTENT_SIZE),
+                )
 
     def check_item(self, item: dict):
         """Check whether the item is valid"""
@@ -136,6 +143,7 @@ class Counter51ReportBase(metaclass=ABCMeta):
         if "Attribute_Performance".lower() not in (e.lower() for e in item.keys()):
             raise SushiException(
                 "Missing 'Attribute_Performance' field",
+                http_status_code=self.http_status_code,
                 content=json.dumps(item),
             )
 
@@ -145,7 +153,11 @@ class Counter51ReportBase(metaclass=ABCMeta):
         ids_keys = {e.lower() for e in (item.get("Item_ID", {}) or {}).keys()}
         extra = ids_keys - allowed
         if extra:
-            raise SushiException(f"Extra IDs not allowed {extra}", content=json.dumps(item))
+            raise SushiException(
+                f"Extra IDs not allowed {extra}",
+                http_status_code=self.http_status_code,
+                content=json.dumps(item),
+            )
 
     def extract_errors(self, data):
         from .client import Sushi51Client
@@ -187,6 +199,7 @@ class Counter51ReportBase(metaclass=ABCMeta):
                                 else:
                                     raise SushiException(
                                         "Incorrect date string",
+                                        http_status_code=self.http_status_code,
                                         content=item_date,
                                     )
                 # For IR
@@ -203,6 +216,7 @@ class Counter51ReportBase(metaclass=ABCMeta):
                                     else:
                                         raise SushiException(
                                             "Incorrect date string",
+                                            http_status_code=self.http_status_code,
                                             content=item_date,
                                         )
 
@@ -213,14 +227,15 @@ class Counter51ReportBase(metaclass=ABCMeta):
 
         # first check whether it is not an error report
         # skip potential leading whitespace
-        first_character = fd.read(1)  # type: bytes
-        while first_character.isspace():
-            first_character = fd.read(1)
+        first_character = first_non_whitespace_byte(fd)
         fd.seek(0)
 
         if first_character == b"[":
             # entire json can be a list of errors
-            self.extract_errors(json.load(fd))
+            # (streamed, so that the raw data don't have to be loaded into memory at once)
+            for error in ijson.items(fd, "item", use_float=True):
+                self.extract_errors(error)
+            fd.seek(0)
             return {}, empty_generator()
 
         elif first_character == b'"':
@@ -272,7 +287,7 @@ class Counter51ReportBase(metaclass=ABCMeta):
 
         if not self.record_found and not header:
             # not data and header not found entire json could be a header
-            header = json.load(fd)
+            header = dict(ijson.kvitems(fd, "", use_float=True))
         fd.seek(0)
 
         # Extract errors
@@ -286,7 +301,11 @@ class Counter51ReportBase(metaclass=ABCMeta):
             self.header = deepcopy(header)
         elif not self.record_found:
             # Header is missing and no data
-            raise SushiException("Incorrect format", content=fd.read())
+            raise SushiException(
+                "Incorrect format",
+                http_status_code=self.http_status_code,
+                content=fd.read(EXCEPTION_CONTENT_SIZE),
+            )
         else:
             # Header is empty, but data are present
             pass

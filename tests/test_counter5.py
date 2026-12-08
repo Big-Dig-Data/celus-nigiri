@@ -1,4 +1,6 @@
+import json
 from datetime import date
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -9,9 +11,11 @@ from celus_nigiri.counter5 import (
     Counter5IRReport,
     Counter5TableReport,
     Counter5TRReport,
+    CounterError,
 )
 from celus_nigiri.csv_detect import detect_csv_dialect
 from celus_nigiri.exceptions import SushiException
+from celus_nigiri.utils import EXCEPTION_CONTENT_SIZE
 
 
 class TestCounter5Reading:
@@ -48,13 +52,15 @@ class TestCounter5Reading:
         Test that data that do not have the proper format are not imported and raise an error
         """
         reader = Counter5TRReport()
-        with pytest.raises(SushiException):
+        with pytest.raises(SushiException) as exc_info:
             [
                 e
                 for e in reader.file_to_records(
                     Path(__file__).parent / "data/counter5/data_incorrect.json"
                 )
             ]
+        # data not coming from an HTTP response have no status code
+        assert exc_info.value.http_status_code is None
 
     def test_reading_wrapped_in_body(self):
         """
@@ -738,3 +744,50 @@ class TestCounter5GetFilterDates:
 
     def test_missing_report_filters(self):
         assert Counter5DRReport.get_filter_dates({}) == (None, None)
+
+
+class TestLargeErrorResponses:
+    def test_exception_content_is_truncated(self):
+        """A large body in an incorrect format is not attached to the exception as a whole"""
+        body = json.dumps({"foo": "x" * (EXCEPTION_CONTENT_SIZE * 4)}).encode()
+        with pytest.raises(SushiException) as exc_info:
+            Counter5DRReport(BytesIO(body), http_status_code=404)
+        assert exc_info.value.content == body[:EXCEPTION_CONTENT_SIZE]
+        assert exc_info.value.http_status_code == 404
+
+    def test_list_of_errors_with_leading_whitespace(self):
+        body = (
+            b" \n\t" * 1000
+            + json.dumps(
+                [
+                    {"Code": 3030, "Severity": "Error", "Message": "No data", "Data": 1.5},
+                    {"Code": 1011, "Severity": "Warning", "Message": "Queued"},
+                ]
+            ).encode()
+        )
+        report = Counter5DRReport(BytesIO(body), http_status_code=404)
+        assert [(str(e.code), e.data) for e in report.errors] == [("3030", 1.5)]
+        assert [str(e.code) for e in report.warnings] == ["1011"]
+        assert report.queued is True
+
+    def test_root_object_as_header(self):
+        body = json.dumps(
+            {"Code": 2010, "Severity": "Error", "Message": "Unauthorized", "Data": 2.5}
+        ).encode()
+        report = Counter5DRReport(BytesIO(body), http_status_code=401)
+        assert [(str(e.code), e.data) for e in report.errors] == [("2010", 2.5)]
+        assert report.header == {
+            "Code": 2010,
+            "Severity": "Error",
+            "Message": "Unauthorized",
+            "Data": 2.5,
+        }
+
+
+def test_sushi_exception_http_status_code_is_optional():
+    """Callers which don't know the status code (e.g. code written for older versions) still work"""
+    assert SushiException("foo").http_status_code is None
+    assert SushiException("foo", content="bar").http_status_code is None
+    with pytest.raises(SushiException) as exc_info:
+        CounterError(code=3030, severity="Error", message="No data").raise_me()
+    assert exc_info.value.http_status_code is None

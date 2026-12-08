@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import date, datetime
 from io import BytesIO
@@ -38,15 +39,70 @@ class TestSushi5:
         client = Sushi5Client(url, "foo")
         buffer = BytesIO()
         if exception:
-            with pytest.raises(SushiException):
+            with pytest.raises(SushiException) as exc_info:
                 client.get_report_data(
                     report_type, "2016-01", "2016-03", output_content=buffer, strict=strict
                 )
+            assert exc_info.value.http_status_code == 200
         else:
             report = client.get_report_data(
                 report_type, "2016-01", "2016-03", output_content=buffer, strict=strict
             )
             assert report.record_found == record_found
+
+    @staticmethod
+    def _dr_report(months: list) -> str:
+        """DR report with one item per month, items ordered as `months`"""
+        header = {
+            "Release": "5",
+            "Report_ID": "DR",
+            "Report_Name": "Database Master Report",
+            "Report_Filters": [
+                {"Name": "Begin_Date", "Value": "2016-01-01"},
+                {"Name": "End_Date", "Value": "2016-03-31"},
+            ],
+        }
+        items = [
+            {
+                "Database": f"Database {month}",
+                "Platform": "Platform",
+                "Performance": [
+                    {
+                        "Period": {"Begin_Date": f"{month}-01", "End_Date": f"{month}-28"},
+                        "Instance": [{"Metric_Type": "Searches_Regular", "Count": 1}],
+                    }
+                ],
+            }
+            for month in months
+        ]
+        return json.dumps({"Report_Header": header, "Report_Items": items})
+
+    @pytest.mark.parametrize(
+        "months",
+        (
+            pytest.param(["2016-01", "2015-01"], id="in-range-first"),
+            pytest.param(["2015-01", "2016-01"], id="out-of-range-first"),
+        ),
+    )
+    @pytest.mark.parametrize("strict", (True, False))
+    def test_wrong_date_order(self, months, strict, responses):
+        """Out-of-range dates are detected during download regardless of where
+        they are placed in the report"""
+        url = "http://foo.bar.baz/"
+        url_re = re.compile(url.replace(".", r"\.") + ".*")
+        responses.get(url_re, body=self._dr_report(months))
+        client = Sushi5Client(url, "foo")
+        if strict:
+            with pytest.raises(SushiException) as exc_info:
+                client.get_report_data(
+                    "dr", "2016-01", "2016-03", output_content=BytesIO(), strict=True
+                )
+            assert exc_info.value.text == "Date in data is not within downloaded range"
+        else:
+            report = client.get_report_data(
+                "dr", "2016-01", "2016-03", output_content=BytesIO(), strict=False
+            )
+            assert report.record_found is True
 
     def test_successful_request(self, responses):
         url = "http://foo.bar.baz/"
@@ -325,9 +381,20 @@ class TestSushi5:
         responses.add_callback(responses.GET, url_re, callback=callback)
         client = Sushi5Client(url, "foo")
         buffer = BytesIO()
-        with pytest.raises(SushiException):
+        with pytest.raises(SushiException) as exc_info:
             client.get_report_data("tr", "2019-02", "2019-02", output_content=buffer)
+        assert exc_info.value.http_status_code == 200
         assert date_params == [("2019-02", "2019-02")]
+
+    def test_exception_carries_4xx_status_code(self, responses):
+        """SushiException raised while parsing a 4xx response carries its status code."""
+        url = "http://foo.bar.baz/"
+        url_re = re.compile(url.replace(".", r"\.") + ".*")
+        responses.get(url_re, body='{"foo": "bar"}', status=400)
+        client = Sushi5Client(url, "foo")
+        with pytest.raises(SushiException) as exc_info:
+            client.get_report_data("tr", "2019-02", "2019-03", output_content=BytesIO())
+        assert exc_info.value.http_status_code == 400
 
     def test_request_3xx_raises_http_error(self, responses):
         """An exotic status code outside the 2xx/4xx-5xx ranges (e.g. an unfollowed

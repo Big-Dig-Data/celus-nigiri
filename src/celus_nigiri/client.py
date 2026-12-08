@@ -395,6 +395,7 @@ class Sushi5Client(SushiClientBase):
                 if filter_end_date and filter_start_date == filter_end_date:
                     raise SushiException(
                         text="Dates passed to query don't match dates in response filters",
+                        http_status_code=response.status_code,
                     )
 
             return report
@@ -431,20 +432,30 @@ class Sushi5Client(SushiClientBase):
         )
 
     @classmethod
-    def validate_data(cls, errors: typing.List[CounterError], warnings: typing.List[CounterError]):
+    def validate_data(
+        cls,
+        errors: typing.List[CounterError],
+        warnings: typing.List[CounterError],
+        http_status_code: typing.Optional[int] = None,
+    ):
         """Checks that the parsed erorrs and warings are not fatal.
             If so, it will raise SushiException
         :param errors: list of errors
         :param warnings: list of warnings
+        :param http_status_code: HTTP status code of the response the errors come from
         :return:
         """
         if len(errors) == 1:
-            errors[0].raise_me()
+            errors[0].raise_me(http_status_code)
         elif len(errors) >= 1:
             message = "; ".join(
                 cls._format_error(error.to_sushi_dict()).full_log for error in errors
             )
-            raise SushiException(message, content=[e.data for e in errors])
+            raise SushiException(
+                message,
+                http_status_code=http_status_code,
+                content=[e.data for e in errors],
+            )
 
         # log warnings
         for warning in warnings:

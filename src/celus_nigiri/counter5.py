@@ -18,9 +18,11 @@ from .exceptions import SushiException
 from .record import Author, CounterRecord
 from .utils import (
     ANTIBOT_DETECTION_SIZE,
+    EXCEPTION_CONTENT_SIZE,
     AntibotProvider,
     detect_antibot,
     detect_antibot_headers,
+    first_non_whitespace_byte,
     get_date_range,
     parse_counter_month,
     parse_date_fuzzy,
@@ -64,8 +66,12 @@ class CounterError:
     def __str__(self):
         return f"{self.severity or 'Error'} #{self.code}: {self.message}"
 
-    def raise_me(self):
-        raise SushiException(str(self), content=self.data)
+    def raise_me(self, http_status_code: typing.Optional[int] = None):
+        raise SushiException(
+            str(self),
+            http_status_code=http_status_code,
+            content=self.data,
+        )
 
 
 class TransportError:
@@ -175,6 +181,7 @@ class Counter5ReportBase:
             if self.strict:
                 raise SushiException(
                     "Date in data is not within downloaded range",
+                    http_status_code=self.http_status_code,
                     content=record_date,
                 )
             else:
@@ -231,7 +238,11 @@ class Counter5ReportBase:
         lower_keys = [e.lower() for e in header]
         for field in ["release", "report_id", "report_name"]:  # mandatory header fields
             if field not in lower_keys:
-                raise SushiException("Incorrect format", content=fd.read())
+                raise SushiException(
+                    "Incorrect format",
+                    http_status_code=self.http_status_code,
+                    content=fd.read(EXCEPTION_CONTENT_SIZE),
+                )
 
     def check_item(self, item: dict):
         """Check whether the item is valid"""
@@ -243,7 +254,11 @@ class Counter5ReportBase:
         ids_keys = {e["Type"].lower() for e in (item.get("Item_ID", []) or [])}
         extra = ids_keys - allowed
         if extra:
-            raise SushiException(f"Extra IDs not allowed {extra}", content=json.dumps(item))
+            raise SushiException(
+                f"Extra IDs not allowed {extra}",
+                http_status_code=self.http_status_code,
+                content=json.dumps(item),
+            )
 
     def extract_errors(self, data):
         from .client import Sushi5Client
@@ -284,12 +299,16 @@ class Counter5ReportBase:
                                 if self._check_date(begin_date_obj) and self._check_date(
                                     end_date_obj
                                 ):
-                                    if self.strict:
+                                    if not self.strict:
+                                        # one record is enough to know that data are present
                                         return True
+                                    # strict mode needs to check all the dates
+                                    # to raise an exception for those out of range
                                     present = True
                             else:
                                 raise SushiException(
                                     "Incorrect date range string",
+                                    http_status_code=self.http_status_code,
                                     content=f"({begin_date}, {end_date})",
                                 )
 
@@ -300,14 +319,15 @@ class Counter5ReportBase:
 
         # first check whether it is not an error report
         # skip potential leading whitespace
-        first_character = fd.read(1)  # type: bytes
-        while first_character.isspace():
-            first_character = fd.read(1)
+        first_character = first_non_whitespace_byte(fd)
         fd.seek(0)
 
         if first_character == b"[":
             # entire json can be a list of errors
-            self.extract_errors(json.load(fd))
+            # (streamed, so that the raw data don't have to be loaded into memory at once)
+            for error in ijson.items(fd, "item", use_float=True):
+                self.extract_errors(error)
+            fd.seek(0)
             return {}, empty_generator()
 
         elif first_character == b'"':
@@ -359,7 +379,7 @@ class Counter5ReportBase:
         if not self.record_found and not header:
             # not data and header not found entire json could be a header
             fd.seek(0)
-            header = json.load(fd)
+            header = dict(ijson.kvitems(fd, "", use_float=True))
         fd.seek(0)
 
         # Extract errors
@@ -373,7 +393,11 @@ class Counter5ReportBase:
             self.header = deepcopy(header)
         elif not self.record_found:
             # Header is missing and no data
-            raise SushiException("Incorrect format", content=fd.read())
+            raise SushiException(
+                "Incorrect format",
+                http_status_code=self.http_status_code,
+                content=fd.read(EXCEPTION_CONTENT_SIZE),
+            )
         else:
             # Header is empty, but data are present
             pass

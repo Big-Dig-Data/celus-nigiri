@@ -1,4 +1,6 @@
+import json
 from datetime import date
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -12,6 +14,7 @@ from celus_nigiri.counter51 import (
 )
 from celus_nigiri.exceptions import SushiException
 from celus_nigiri.record import Author
+from celus_nigiri.utils import EXCEPTION_CONTENT_SIZE
 
 
 class TestCounter51Json:
@@ -354,3 +357,41 @@ class TestCounter51GetFilterDates:
             ]
         }
         assert Counter51DRReport.get_filter_dates(header) == (None, None)
+
+
+class TestLargeErrorResponses:
+    def test_exception_content_is_truncated(self):
+        """A large body in an incorrect format is not attached to the exception as a whole"""
+        body = json.dumps({"foo": "x" * (EXCEPTION_CONTENT_SIZE * 4)}).encode()
+        with pytest.raises(SushiException) as exc_info:
+            Counter51DRReport(BytesIO(body), http_status_code=404)
+        assert exc_info.value.content == body[:EXCEPTION_CONTENT_SIZE]
+        assert exc_info.value.http_status_code == 404
+
+    def test_list_of_errors_with_leading_whitespace(self):
+        body = (
+            b" \n\t" * 1000
+            + json.dumps(
+                [
+                    {"Code": 3030, "Severity": "Error", "Message": "No data", "Data": 1.5},
+                    {"Code": 1011, "Severity": "Warning", "Message": "Queued"},
+                ]
+            ).encode()
+        )
+        report = Counter51DRReport(BytesIO(body), http_status_code=404)
+        assert [(str(e.code), e.data) for e in report.errors] == [("3030", 1.5)]
+        assert [str(e.code) for e in report.warnings] == ["1011"]
+        assert report.queued is True
+
+    def test_root_object_as_header(self):
+        body = json.dumps(
+            {"Code": 2010, "Severity": "Error", "Message": "Unauthorized", "Data": 2.5}
+        ).encode()
+        report = Counter51DRReport(BytesIO(body), http_status_code=401)
+        assert [(str(e.code), e.data) for e in report.errors] == [("2010", 2.5)]
+        assert report.header == {
+            "Code": 2010,
+            "Severity": "Error",
+            "Message": "Unauthorized",
+            "Data": 2.5,
+        }
