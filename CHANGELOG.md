@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - a JSON list of errors and a JSON object without a report header are parsed with `ijson` instead of being loaded into memory at once (invalid JSON in these cases now raises `ijson.IncompleteJSONError` instead of `json.JSONDecodeError`)
 ### Fixed
 - leading whitespace of downloaded data is skipped in chunks instead of byte by byte
+- strict mode of COUNTER 5 reports checks all dates during download (it stopped at the first valid record, so out-of-range dates placed after it were detected only when the records were read); non-strict mode no longer reads the whole report to find out whether any data are present
 
 ## [5.6.1] - 2026-11-18
 ### Fixed

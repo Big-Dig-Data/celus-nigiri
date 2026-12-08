@@ -299,8 +299,11 @@ class Counter5ReportBase:
                                 if self._check_date(begin_date_obj) and self._check_date(
                                     end_date_obj
                                 ):
-                                    if self.strict:
+                                    if not self.strict:
+                                        # one record is enough to know that data are present
                                         return True
+                                    # strict mode needs to check all the dates
+                                    # to raise an exception for those out of range
                                     present = True
                             else:
                                 raise SushiException(
