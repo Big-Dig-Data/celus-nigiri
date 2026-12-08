@@ -112,6 +112,52 @@ class TestSushi51:
         assert report.errors[0].code == 1001
         assert report.http_status_code == 200
 
+    @pytest.mark.parametrize("status", [400, 404, 500])
+    @pytest.mark.parametrize(
+        "content", ['{"detail": "Report DR is not supported for platform t"}', "{}"]
+    )
+    def test_request_error_status_with_non_sushi_json(self, status, content, responses):
+        url = "http://foo.bar.baz/"
+        url_re = re.compile(url.replace(".", r"\.") + ".*")
+
+        responses.get(url_re, body=content, status=status, content_type="application/json")
+
+        client = Sushi51Client(url, "t")
+        buffer = BytesIO()
+        report = client.get_report_data("dr", "2020-01", "2020-01", output_content=buffer)
+        assert len(report.errors) == 1
+        error = report.errors[0]
+        assert isinstance(error, TransportError)
+        assert error.http_status == status
+        assert report.http_status_code == status
+        assert buffer.getvalue() == content.encode()
+
+    def test_request_200_with_non_sushi_json(self, responses):
+        url = "http://foo.bar.baz/"
+        url_re = re.compile(url.replace(".", r"\.") + ".*")
+
+        responses.get(url_re, body='{"detail": "foo"}', content_type="application/json")
+
+        client = Sushi51Client(url, "t")
+        with pytest.raises(SushiException, match="Incorrect format"):
+            client.get_report_data("dr", "2020-01", "2020-01", output_content=BytesIO())
+
+    def test_request_404_with_sushi_exception(self, responses):
+        url = "http://foo.bar.baz/"
+        url_re = re.compile(url.replace(".", r"\.") + ".*")
+        content = (
+            '{"Code": 3000, "Severity": "Error", "Message": "Report Not Supported", '
+            '"Data": "Report DR is not supported for platform t"}'
+        )
+
+        responses.get(url_re, body=content, status=404, content_type="application/json")
+
+        client = Sushi51Client(url, "t")
+        report = client.get_report_data("dr", "2020-01", "2020-01", output_content=BytesIO())
+        assert len(report.errors) == 1
+        assert isinstance(report.errors[0], CounterError)
+        assert report.errors[0].code == 3000
+
     def test_request_400_without_data(self, responses):
         url = "http://foo.bar.baz/"
         url_re = re.compile(url.replace(".", r"\.") + ".*")

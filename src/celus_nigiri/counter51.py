@@ -119,6 +119,17 @@ class Counter51ReportBase(metaclass=ABCMeta):
                                 dimension_data=dimension_data,
                             )
 
+    @property
+    def is_http_error(self) -> bool:
+        return self.http_status_code is not None and self.http_status_code >= 400
+
+    def _non_sushi_json(self, fd: typing.IO[bytes]) -> dict:
+        self.errors.append(
+            TransportError(http_status=self.http_status_code, message="Non SUSHI data returned")
+        )
+        fd.seek(0)
+        return {}
+
     def check_header(self, header, fd):
         lower_keys = [e.lower() for e in header]
         for field in ["release", "report_id", "report_name"]:  # mandatory header fields
@@ -281,11 +292,19 @@ class Counter51ReportBase(metaclass=ABCMeta):
             self.extract_errors(header)
             if not any((self.errors, self.warnings, self.infos)):
                 # no  error/warning/info = > file has to contain a valid header
-                self.check_header(header, fd)
+                try:
+                    self.check_header(header, fd)
+                except SushiException:
+                    if not self.is_http_error:
+                        raise
+                    # JSON which is not SUSHI data returned with an HTTP error status
+                    return self._non_sushi_json(fd), empty_generator()
                 fd.seek(0)
             self.header = deepcopy(header)
         elif not self.record_found:
             # Header is missing and no data
+            if self.is_http_error:
+                return self._non_sushi_json(fd), empty_generator()
             raise SushiException("Incorrect format", content=fd.read())
         else:
             # Header is empty, but data are present

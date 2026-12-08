@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Fixed
+- a JSON body which is not SUSHI data returned with an HTTP error status (4xx, 5xx), e.g. `{"detail": "Not found"}` with HTTP 404, is reported as `TransportError` with the HTTP status instead of raising `SushiException("Incorrect format")`
+
 ## [5.6.1] - 2026-11-18
 ### Fixed
 - lower the version of chardet in order to avoid problems with Shift-JIS encoding
