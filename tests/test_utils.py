@@ -1,12 +1,15 @@
 from datetime import date
+from io import BytesIO
 
 import pytest
 from requests.structures import CaseInsensitiveDict
 
 from celus_nigiri.utils import (
+    WHITESPACE_SKIP_CHUNK_SIZE,
     AntibotProvider,
     detect_antibot,
     detect_antibot_headers,
+    first_non_whitespace_byte,
     get_date_range,
     parse_counter_month,
 )
@@ -83,3 +86,19 @@ def test_detect_antibot(content, provider):
 )
 def test_detect_antibot_headers(headers, provider):
     assert detect_antibot_headers(headers) is provider
+
+
+@pytest.mark.parametrize(
+    ["content", "expected"],
+    [
+        (b"", b""),
+        (b"   \t\r\n", b""),
+        (b"{}", b"{"),
+        (b" \n\t [", b"["),
+        # whitespace spanning several chunks
+        (b" " * (WHITESPACE_SKIP_CHUNK_SIZE * 3 + 7) + b'"', b'"'),
+        (b" " * WHITESPACE_SKIP_CHUNK_SIZE + b"<", b"<"),
+    ],
+)
+def test_first_non_whitespace_byte(content, expected):
+    assert first_non_whitespace_byte(BytesIO(content)) == expected

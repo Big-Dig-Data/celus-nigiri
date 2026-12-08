@@ -18,9 +18,11 @@ from .exceptions import SushiException
 from .record import Author, CounterRecord
 from .utils import (
     ANTIBOT_DETECTION_SIZE,
+    EXCEPTION_CONTENT_SIZE,
     AntibotProvider,
     detect_antibot,
     detect_antibot_headers,
+    first_non_whitespace_byte,
     get_date_range,
     parse_counter_month,
     parse_date_fuzzy,
@@ -237,7 +239,9 @@ class Counter5ReportBase:
         for field in ["release", "report_id", "report_name"]:  # mandatory header fields
             if field not in lower_keys:
                 raise SushiException(
-                    "Incorrect format", http_status_code=self.http_status_code, content=fd.read()
+                    "Incorrect format",
+                    http_status_code=self.http_status_code,
+                    content=fd.read(EXCEPTION_CONTENT_SIZE),
                 )
 
     def check_item(self, item: dict):
@@ -312,14 +316,15 @@ class Counter5ReportBase:
 
         # first check whether it is not an error report
         # skip potential leading whitespace
-        first_character = fd.read(1)  # type: bytes
-        while first_character.isspace():
-            first_character = fd.read(1)
+        first_character = first_non_whitespace_byte(fd)
         fd.seek(0)
 
         if first_character == b"[":
             # entire json can be a list of errors
-            self.extract_errors(json.load(fd))
+            # (streamed, so that the raw data don't have to be loaded into memory at once)
+            for error in ijson.items(fd, "item", use_float=True):
+                self.extract_errors(error)
+            fd.seek(0)
             return {}, empty_generator()
 
         elif first_character == b'"':
@@ -371,7 +376,7 @@ class Counter5ReportBase:
         if not self.record_found and not header:
             # not data and header not found entire json could be a header
             fd.seek(0)
-            header = json.load(fd)
+            header = dict(ijson.kvitems(fd, "", use_float=True))
         fd.seek(0)
 
         # Extract errors
@@ -386,7 +391,9 @@ class Counter5ReportBase:
         elif not self.record_found:
             # Header is missing and no data
             raise SushiException(
-                "Incorrect format", http_status_code=self.http_status_code, content=fd.read()
+                "Incorrect format",
+                http_status_code=self.http_status_code,
+                content=fd.read(EXCEPTION_CONTENT_SIZE),
             )
         else:
             # Header is empty, but data are present

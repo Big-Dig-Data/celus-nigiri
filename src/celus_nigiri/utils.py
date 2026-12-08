@@ -2,7 +2,7 @@ import calendar
 import datetime
 import re
 from enum import StrEnum
-from typing import Dict, List, Mapping, Optional, Tuple
+from typing import IO, Dict, List, Mapping, Optional, Tuple
 
 import dateutil
 
@@ -90,6 +90,23 @@ ANTIBOT_MATCHERS: Dict[AntibotProvider, re.Pattern] = {
     ),
 }
 ANTIBOT_DETECTION_SIZE = 64 * 1024
+
+# how much of the raw data is attached to an exception as its content
+EXCEPTION_CONTENT_SIZE = 64 * 1024
+
+WHITESPACE_SKIP_CHUNK_SIZE = 64 * 1024
+
+
+def first_non_whitespace_byte(fd: IO[bytes]) -> bytes:
+    """
+    Returns the first non-whitespace byte of `fd` (b"" when there is none),
+    reads in chunks so that a large amount of leading whitespace is skipped fast.
+    The position of `fd` is moved, the caller should seek it back.
+    """
+    while chunk := fd.read(WHITESPACE_SKIP_CHUNK_SIZE):
+        if stripped := chunk.lstrip():
+            return stripped[:1]
+    return b""
 
 
 def detect_antibot(content: bytes) -> Optional[AntibotProvider]:

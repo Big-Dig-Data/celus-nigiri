@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `SushiException` has a new optional keyword argument `http_status_code` (exposed as the `http_status_code` attribute) holding the HTTP status code of the response which caused it (`None` when the data did not come from an HTTP response)
 - `Sushi5Client.validate_data` and `CounterError.raise_me` accept an optional `http_status_code` argument which is passed to the raised `SushiException`
+### Changed
+- `SushiException` raised for data in an incorrect format carries only the first 64 KiB of the data as its `content`
+- a JSON list of errors and a JSON object without a report header are parsed with `ijson` instead of being loaded into memory at once (invalid JSON in these cases now raises `ijson.IncompleteJSONError` instead of `json.JSONDecodeError`)
+### Fixed
+- leading whitespace of downloaded data is skipped in chunks instead of byte by byte
 
 ## [5.6.1] - 2026-11-18
 ### Fixed
