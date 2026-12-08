@@ -81,6 +81,7 @@ class Counter51ReportBase(metaclass=ABCMeta):
             if self.strict:
                 raise SushiException(
                     "Date in data is not within downloaded range",
+                    http_status_code=self.http_status_code,
                     content=record_date,
                 )
             else:
@@ -123,7 +124,9 @@ class Counter51ReportBase(metaclass=ABCMeta):
         lower_keys = [e.lower() for e in header]
         for field in ["release", "report_id", "report_name"]:  # mandatory header fields
             if field not in lower_keys:
-                raise SushiException("Incorrect format", content=fd.read())
+                raise SushiException(
+                    "Incorrect format", http_status_code=self.http_status_code, content=fd.read()
+                )
 
     def check_item(self, item: dict):
         """Check whether the item is valid"""
@@ -136,6 +139,7 @@ class Counter51ReportBase(metaclass=ABCMeta):
         if "Attribute_Performance".lower() not in (e.lower() for e in item.keys()):
             raise SushiException(
                 "Missing 'Attribute_Performance' field",
+                http_status_code=self.http_status_code,
                 content=json.dumps(item),
             )
 
@@ -145,7 +149,11 @@ class Counter51ReportBase(metaclass=ABCMeta):
         ids_keys = {e.lower() for e in (item.get("Item_ID", {}) or {}).keys()}
         extra = ids_keys - allowed
         if extra:
-            raise SushiException(f"Extra IDs not allowed {extra}", content=json.dumps(item))
+            raise SushiException(
+                f"Extra IDs not allowed {extra}",
+                http_status_code=self.http_status_code,
+                content=json.dumps(item),
+            )
 
     def extract_errors(self, data):
         from .client import Sushi51Client
@@ -187,6 +195,7 @@ class Counter51ReportBase(metaclass=ABCMeta):
                                 else:
                                     raise SushiException(
                                         "Incorrect date string",
+                                        http_status_code=self.http_status_code,
                                         content=item_date,
                                     )
                 # For IR
@@ -203,6 +212,7 @@ class Counter51ReportBase(metaclass=ABCMeta):
                                     else:
                                         raise SushiException(
                                             "Incorrect date string",
+                                            http_status_code=self.http_status_code,
                                             content=item_date,
                                         )
 
@@ -286,7 +296,9 @@ class Counter51ReportBase(metaclass=ABCMeta):
             self.header = deepcopy(header)
         elif not self.record_found:
             # Header is missing and no data
-            raise SushiException("Incorrect format", content=fd.read())
+            raise SushiException(
+                "Incorrect format", http_status_code=self.http_status_code, content=fd.read()
+            )
         else:
             # Header is empty, but data are present
             pass

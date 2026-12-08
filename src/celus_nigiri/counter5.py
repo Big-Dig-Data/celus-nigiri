@@ -64,8 +64,12 @@ class CounterError:
     def __str__(self):
         return f"{self.severity or 'Error'} #{self.code}: {self.message}"
 
-    def raise_me(self):
-        raise SushiException(str(self), content=self.data)
+    def raise_me(self, http_status_code: typing.Optional[int] = None):
+        raise SushiException(
+            str(self),
+            http_status_code=http_status_code,
+            content=self.data,
+        )
 
 
 class TransportError:
@@ -175,6 +179,7 @@ class Counter5ReportBase:
             if self.strict:
                 raise SushiException(
                     "Date in data is not within downloaded range",
+                    http_status_code=self.http_status_code,
                     content=record_date,
                 )
             else:
@@ -231,7 +236,9 @@ class Counter5ReportBase:
         lower_keys = [e.lower() for e in header]
         for field in ["release", "report_id", "report_name"]:  # mandatory header fields
             if field not in lower_keys:
-                raise SushiException("Incorrect format", content=fd.read())
+                raise SushiException(
+                    "Incorrect format", http_status_code=self.http_status_code, content=fd.read()
+                )
 
     def check_item(self, item: dict):
         """Check whether the item is valid"""
@@ -243,7 +250,11 @@ class Counter5ReportBase:
         ids_keys = {e["Type"].lower() for e in (item.get("Item_ID", []) or [])}
         extra = ids_keys - allowed
         if extra:
-            raise SushiException(f"Extra IDs not allowed {extra}", content=json.dumps(item))
+            raise SushiException(
+                f"Extra IDs not allowed {extra}",
+                http_status_code=self.http_status_code,
+                content=json.dumps(item),
+            )
 
     def extract_errors(self, data):
         from .client import Sushi5Client
@@ -290,6 +301,7 @@ class Counter5ReportBase:
                             else:
                                 raise SushiException(
                                     "Incorrect date range string",
+                                    http_status_code=self.http_status_code,
                                     content=f"({begin_date}, {end_date})",
                                 )
 
@@ -373,7 +385,9 @@ class Counter5ReportBase:
             self.header = deepcopy(header)
         elif not self.record_found:
             # Header is missing and no data
-            raise SushiException("Incorrect format", content=fd.read())
+            raise SushiException(
+                "Incorrect format", http_status_code=self.http_status_code, content=fd.read()
+            )
         else:
             # Header is empty, but data are present
             pass

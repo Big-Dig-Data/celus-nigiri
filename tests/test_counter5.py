@@ -9,6 +9,7 @@ from celus_nigiri.counter5 import (
     Counter5IRReport,
     Counter5TableReport,
     Counter5TRReport,
+    CounterError,
 )
 from celus_nigiri.csv_detect import detect_csv_dialect
 from celus_nigiri.exceptions import SushiException
@@ -48,13 +49,15 @@ class TestCounter5Reading:
         Test that data that do not have the proper format are not imported and raise an error
         """
         reader = Counter5TRReport()
-        with pytest.raises(SushiException):
+        with pytest.raises(SushiException) as exc_info:
             [
                 e
                 for e in reader.file_to_records(
                     Path(__file__).parent / "data/counter5/data_incorrect.json"
                 )
             ]
+        # data not coming from an HTTP response have no status code
+        assert exc_info.value.http_status_code is None
 
     def test_reading_wrapped_in_body(self):
         """
@@ -738,3 +741,12 @@ class TestCounter5GetFilterDates:
 
     def test_missing_report_filters(self):
         assert Counter5DRReport.get_filter_dates({}) == (None, None)
+
+
+def test_sushi_exception_http_status_code_is_optional():
+    """Callers which don't know the status code (e.g. code written for older versions) still work"""
+    assert SushiException("foo").http_status_code is None
+    assert SushiException("foo", content="bar").http_status_code is None
+    with pytest.raises(SushiException) as exc_info:
+        CounterError(code=3030, severity="Error", message="No data").raise_me()
+    assert exc_info.value.http_status_code is None

@@ -39,10 +39,11 @@ class TestSushi51:
         buffer = BytesIO()
 
         if exception:
-            with pytest.raises(SushiException):
+            with pytest.raises(SushiException) as exc_info:
                 client.get_report_data(
                     report_type, "2022-01", "2022-12", output_content=buffer, strict=strict
                 )
+            assert exc_info.value.http_status_code == 200
         else:
             report = client.get_report_data(
                 report_type, "2022-01", "2022-12", output_content=buffer, strict=strict
@@ -424,8 +425,9 @@ class TestSushi51:
         responses.add_callback(responses.GET, url_re, callback=callback)
         client = Sushi51Client(url, "foo")
         buffer = BytesIO()
-        with pytest.raises(SushiException):
+        with pytest.raises(SushiException) as exc_info:
             client.get_report_data("dr", "2022-01", "2022-01", output_content=buffer)
+        assert exc_info.value.http_status_code == 200
         assert date_params == [("2022-01", "2022-01")]
 
     def test_short_format_raises_on_equal_filter_dates(self, responses):

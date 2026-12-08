@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Added
+- `SushiException` has a new optional keyword argument `http_status_code` (exposed as the `http_status_code` attribute) holding the HTTP status code of the response which caused it (`None` when the data did not come from an HTTP response)
+- `Sushi5Client.validate_data` and `CounterError.raise_me` accept an optional `http_status_code` argument which is passed to the raised `SushiException`
+
 ## [5.6.1] - 2026-11-18
 ### Fixed
 - lower the version of chardet in order to avoid problems with Shift-JIS encoding

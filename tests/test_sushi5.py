@@ -38,10 +38,11 @@ class TestSushi5:
         client = Sushi5Client(url, "foo")
         buffer = BytesIO()
         if exception:
-            with pytest.raises(SushiException):
+            with pytest.raises(SushiException) as exc_info:
                 client.get_report_data(
                     report_type, "2016-01", "2016-03", output_content=buffer, strict=strict
                 )
+            assert exc_info.value.http_status_code == 200
         else:
             report = client.get_report_data(
                 report_type, "2016-01", "2016-03", output_content=buffer, strict=strict
@@ -325,9 +326,20 @@ class TestSushi5:
         responses.add_callback(responses.GET, url_re, callback=callback)
         client = Sushi5Client(url, "foo")
         buffer = BytesIO()
-        with pytest.raises(SushiException):
+        with pytest.raises(SushiException) as exc_info:
             client.get_report_data("tr", "2019-02", "2019-02", output_content=buffer)
+        assert exc_info.value.http_status_code == 200
         assert date_params == [("2019-02", "2019-02")]
+
+    def test_exception_carries_4xx_status_code(self, responses):
+        """SushiException raised while parsing a 4xx response carries its status code."""
+        url = "http://foo.bar.baz/"
+        url_re = re.compile(url.replace(".", r"\.") + ".*")
+        responses.get(url_re, body='{"foo": "bar"}', status=400)
+        client = Sushi5Client(url, "foo")
+        with pytest.raises(SushiException) as exc_info:
+            client.get_report_data("tr", "2019-02", "2019-03", output_content=BytesIO())
+        assert exc_info.value.http_status_code == 400
 
     def test_request_3xx_raises_http_error(self, responses):
         """An exotic status code outside the 2xx/4xx-5xx ranges (e.g. an unfollowed
