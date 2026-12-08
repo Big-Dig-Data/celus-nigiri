@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Fixed
-- COUNTER 5.1: interpret HTTP 404 returned from a report endpoint as an unsupported report (Exception `3000`) instead of a "Non SUSHI data returned" transport error; CoP 5.1 removed Exception 3000 and signals unsupported reports by HTTP 404
+- a JSON body which is not SUSHI data returned with an HTTP error status (4xx, 5xx), e.g. `{"detail": "Not found"}` with HTTP 404, is reported as `TransportError` with the HTTP status instead of raising `SushiException("Incorrect format")`
 
 ## [5.6.1] - 2026-11-18
 ### Fixed
